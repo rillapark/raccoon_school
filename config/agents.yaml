@@ -1,0 +1,25 @@
+# Agent <-> model mapping. Model names use the LiteLLM format "provider/model".
+# Only this file decides which model each agent uses (never hardcode in code).
+
+defaults:
+  temperature: 0.3
+  max_tokens: 4000
+  num_retries: 2              # network / rate-limit retries per LLM call (LiteLLM)
+
+agents:
+  principal:   { name: "교장 너구리", model: "anthropic/claude-opus-5-5" }
+  job_analyst: { name: "공고분석관", model: "openai/gpt-5.5" }
+  researcher:  { name: "리서처",     model: "gemini/gemini-3.5-flash" }
+  planner:     { name: "기획관",     model: "openai/gpt-5.5" }
+  reviewer:    { name: "검수관",     model: "anthropic/claude-sonnet-5-5" }
+  # Per-agent overrides are allowed, e.g.:
+  # job_analyst: { name: "공고분석관", model: "openai/gpt-5.5", temperature: 0.2, max_tokens: 6000 }
+
+# Free local testing: override every agent with a local model
+dev_override:
+  enabled: false
+  model: "ollama/qwen3"
+
+limits:
+  max_review_retries: 2       # max rewrites after a rejection; beyond this, a human decides
+  run_budget_usd: 1.0         # cost cap per run

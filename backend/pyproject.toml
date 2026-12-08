@@ -1,0 +1,32 @@
+[project]
+name = "raccoon-academy"
+version = "0.1.0"
+description = "너구리 이직사관학교 — multi-agent career coaching system"
+requires-python = ">=3.11"
+dependencies = [
+    "litellm>=1.112",
+    "langgraph>=1.2",
+    "langgraph-checkpoint-sqlite>=3.1",
+    "pydantic>=2.14",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not live'"
+filterwarnings = [
+    # noise from LiteLLM's own pydantic types
+    "ignore:Items? .* (is|are) using the `ReadOnly` qualifier:UserWarning",
+]
+markers = [
+    "live: calls real LLM APIs (needs API keys); run with `uv run pytest -m live`",
+]

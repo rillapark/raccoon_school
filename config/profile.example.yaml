@@ -1,0 +1,8 @@
+# Copy to config/profile.yaml and fill in (profile.yaml is gitignored).
+name: "릴라"                  # masked before being sent to any model
+current_role: ""
+years_of_experience: 0
+skills: []
+projects: []
+target_roles: []              # e.g. 반도체 데이터 분석, AI 엔지니어
+target_companies: []
