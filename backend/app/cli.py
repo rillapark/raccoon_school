@@ -1,6 +1,6 @@
 """Phase 1 CLI.
 
-    uv run python -m app.cli --postings postings.txt [--request "..."] [--bad-first-draft bad.json]
+    uv run python -m app.cli --postings postings.txt [--request "..."] [--bad-first-draft bad.json] [--mock]
 
 Separate multiple postings in the file with a line containing only `---`.
 """
@@ -11,22 +11,17 @@ import argparse
 import json
 import logging
 import re
-import secrets
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from langgraph.checkpoint.sqlite import SqliteSaver
-from langgraph.types import Command
 from pydantic import ValidationError
 
-from app.config import REPO_ROOT, AppConfig, load_config
-from app.events import EventBus, console_printer
-from app.graph.build import build_graph
-from app.graph.nodes.common import Deps
-from app.llm import CompletionFn, LLMClient
-from app.privacy import mask, mask_profile, profile_names
+from app.config import REPO_ROOT, load_config
+from app.events import console_printer
+from app.llm import CompletionFn
+from app.mock_llm import mock_completion, use_mock_model
+from app.runner import RunManager
 from app.schemas import JobAnalysis
 from app.store import Store
 
@@ -41,6 +36,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--postings", type=Path, required=True, help="공고 텍스트 파일 (여러 개는 --- 줄로 구분)")
     p.add_argument("--request", default=DEFAULT_REQUEST, help="릴라씨 요청 문장")
     p.add_argument("--bad-first-draft", type=Path, help="[테스트] 첫 초안을 이 JSON으로 바꿔 반려 루프 확인")
+    p.add_argument("--mock", action="store_true", help="API 키 없이 대본 모델로 실행 (비용 0)")
     p.add_argument("--data-dir", type=Path, help="SQLite 저장 위치 (기본: <repo>/data)")
     p.add_argument("--notes-dir", type=Path, help="노트 저장 위치 (기본: <repo>/notes)")
     return p.parse_args(argv)
@@ -49,10 +45,6 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def read_postings(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     return [chunk.strip() for chunk in SEPARATOR.split(text) if chunk.strip()]
-
-
-def new_run_id() -> str:
-    return f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
 
 
 def load_draft_file(path: Path) -> dict[str, Any]:
@@ -86,33 +78,6 @@ def ask_human(payload: dict[str, Any], input_fn: InputFn) -> dict[str, Any]:
                 print(f"   파일을 쓸 수 없습니다: {e}")
 
 
-def make_deps(
-    config: AppConfig,
-    store: Store,
-    notes_dir: Path,
-    completion_fn: CompletionFn | None,
-    bad_first_draft: dict[str, Any] | None,
-) -> Deps:
-    names = {a: config.display_name(a) for a in config.agents_config.agents}
-    names["system"] = "시스템"
-    bus = EventBus(store, [console_printer(names)])
-    return Deps(
-        config=config,
-        llm=LLMClient(config, completion_fn=completion_fn),
-        bus=bus,
-        store=store,
-        notes_dir=notes_dir,
-        bad_first_draft=bad_first_draft,
-    )
-
-
-def run_status(result: dict[str, Any], total: int) -> str:
-    saved = len(result.get("approved", []))
-    if saved == total:
-        return "done"
-    return "partial" if saved else "failed"
-
-
 def main(
     argv: list[str] | None = None,
     *,
@@ -124,6 +89,8 @@ def main(
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
     config = load_config(repo_root)
+    if args.mock:
+        config, completion_fn = use_mock_model(config), mock_completion(delay_s=0)
     postings = read_postings(args.postings)
     if not postings:
         print("공고 파일이 비어 있습니다.", file=sys.stderr)
@@ -131,41 +98,33 @@ def main(
     bad_draft = load_draft_file(args.bad_first_draft) if args.bad_first_draft else None
 
     data_dir = args.data_dir or repo_root / "data"
-    notes_dir = args.notes_dir or repo_root / "notes"
     data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(data_dir / "academy.db")
-    deps = make_deps(config, store, notes_dir, completion_fn, bad_draft)
+    names = {a: config.display_name(a) for a in config.agents_config.agents} | {"system": "시스템"}
+    runner = RunManager(
+        config, store, data_dir, args.notes_dir or repo_root / "notes",
+        completion_fn=completion_fn, subscribers=[console_printer(names)],
+        bad_first_draft=bad_draft,
+    )
 
-    run_id = new_run_id()
-    names = profile_names(config.profile)
-    store.create_run(run_id, args.request)
-    print(f"🦝 실행 {run_id} 시작 — 공고 {len(postings)}개, 비용 한도 ${config.limits.run_budget_usd:.2f}")
+    run_id, state = runner.create(args.request, postings)
+    mode = " [mock]" if args.mock else ""
+    print(f"🦝 실행 {run_id} 시작{mode} — 공고 {len(postings)}개, 비용 한도 ${config.limits.run_budget_usd:.2f}")
+    result = runner.invoke(run_id, state)
+    while interrupts := result.get("__interrupt__"):
+        first = interrupts[0]
+        result = runner.resume(run_id, first.id, ask_human(first.value, input_fn))
 
-    state = {
-        "run_id": run_id,
-        "request": mask(args.request, names),
-        "profile": mask_profile(config.profile),
-        "postings": postings,
-    }
-    thread = {"configurable": {"thread_id": run_id}}
-    with SqliteSaver.from_conn_string(str(data_dir / "checkpoints.db")) as checkpointer:
-        graph = build_graph(deps, checkpointer=checkpointer)
-        result = graph.invoke(state, thread)
-        while interrupts := result.get("__interrupt__"):
-            resume = {i.id: ask_human(i.value, input_fn) for i in interrupts}
-            result = graph.invoke(Command(resume=resume), thread)
-
-    cost = deps.llm.tracker.spent(run_id)
-    status = run_status(result, len(postings))
-    store.update_run(run_id, status=status, cost_usd=cost)
+    summary = runner.summary(run_id) or {}
+    runner.close()
     store.close()
 
-    print(f"\n🦝 실행 종료 ({status}) — 비용 ${cost:.4f}")
-    for item in result.get("approved", []):
+    print(f"\n🦝 실행 종료 ({summary.get('status')}) — 비용 ${summary.get('cost_usd', 0):.4f}")
+    for item in summary.get("approved", []):
         print(f"   📄 {item['note_path']}")
-    for item in result.get("failures", []):
+    for item in summary.get("failures", []):
         print(f"   ⚠️  공고 {item['posting_index'] + 1} 실패: {item['reason'][:200]}")
-    return 0 if status == "done" else 1
+    return 0 if summary.get("status") == "done" else 1
 
 
 if __name__ == "__main__":

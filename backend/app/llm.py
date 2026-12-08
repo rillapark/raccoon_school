@@ -140,7 +140,7 @@ class LLMClient:
 
         for attempt in (1, 2):
             self.tracker.ensure_within_budget(run_id)
-            response = self._call(settings, messages)
+            response = self._call(settings, messages, agent_id)
             call_tokens, call_cost = _usage(response)
             tokens += call_tokens
             cost += call_cost
@@ -162,7 +162,7 @@ class LLMClient:
             f"{agent_id} 응답이 스키마와 맞지 않습니다: {last_error}"
         )
 
-    def _call(self, settings: ModelSettings, messages: list[dict[str, str]]) -> Any:
+    def _call(self, settings: ModelSettings, messages: list[dict[str, str]], agent_id: str) -> Any:
         kwargs: dict[str, Any] = {
             "model": settings.model,
             "messages": messages,
@@ -171,6 +171,7 @@ class LLMClient:
             "num_retries": settings.num_retries,
             # e.g. some reasoning models reject a custom temperature
             "drop_params": True,
+            "metadata": {"agent_id": agent_id},  # for logging and the mock model
         }
         if _supports_json_mode(settings.model):
             kwargs["response_format"] = {"type": "json_object"}
@@ -188,6 +189,9 @@ def _supports_json_mode(model: str) -> bool:
 def _usage(response: Any) -> tuple[int, float]:
     usage = getattr(response, "usage", None)
     tokens = int(getattr(usage, "total_tokens", 0) or 0)
+    hidden_cost = (getattr(response, "_hidden_params", None) or {}).get("response_cost")
+    if hidden_cost is not None:  # LiteLLM already priced this response
+        return tokens, float(hidden_cost)
     try:
         cost = float(litellm.completion_cost(completion_response=response) or 0.0)
     except Exception as e:  # model missing from LiteLLM's price map

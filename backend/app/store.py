@@ -81,6 +81,9 @@ class Store:
             (status, cost_usd, run_id),
         )
 
+    def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        return self._query("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,))
+
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         rows = self._query("SELECT * FROM runs WHERE id = ?", (run_id,))
         return rows[0] if rows else None
