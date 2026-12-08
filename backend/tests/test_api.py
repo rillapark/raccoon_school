@@ -149,6 +149,15 @@ def test_mock_analyst_reply_is_schema_valid(rewrite):
     assert all(g.evidence for g in analysis.gaps) is rewrite
 
 
+def test_mock_always_reject_marker_reaches_human_review(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("RACCOON_MOCK_LLM", "1")
+    monkeypatch.setenv("RACCOON_MOCK_DELAY", "0")
+    app = create_app(repo_root=repo, data_dir=tmp_path / "data", notes_dir=tmp_path / "notes")
+    with TestClient(app) as client:
+        run = finish(client, start(client, [POSTING + "\n[mock:always-reject]"]))
+    assert run["status"] == "waiting_human" and len(run["pending"]) == 1
+
+
 def test_mock_completion_requires_known_agent():
     fn = mock_completion(delay_s=0)
     with pytest.raises(ValueError):

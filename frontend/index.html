@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>너구리 이직사관학교</title>
+  </head>
+  <body>
+    <header>
+      <h1>🦝 너구리 이직사관학교</h1>
+      <span id="mock-badge" hidden>MOCK 모델</span>
+      <span id="connection"></span>
+    </header>
+    <main>
+      <div id="game"></div>
+      <aside id="panel">
+        <section>
+          <h2>새 실행</h2>
+          <label>요청 <input id="request" value="이 채용공고를 분석하고 내 프로필과 비교해서 부족한 점을 알려줘." /></label>
+          <label>채용공고 <small>(여러 개는 <code>---</code> 줄로 구분)</small>
+            <textarea id="postings" rows="8" placeholder="[회사] 직무&#10;자격요건&#10;- ..."></textarea>
+          </label>
+          <button id="start">실행 시작</button>
+          <p id="start-error" class="error"></p>
+        </section>
+        <section>
+          <h2>현재 실행</h2>
+          <div id="run-info">없음</div>
+        </section>
+        <section id="human" hidden>
+          <h2>🙋 사람 확인 필요</h2>
+          <div id="human-list"></div>
+        </section>
+        <section>
+          <h2>다시보기
+            <select id="speed" title="재생 속도">
+              <option value="1">1배</option>
+              <option value="2" selected>2배</option>
+              <option value="4">4배</option>
+            </select>
+            <button id="refresh" class="small">새로고침</button>
+          </h2>
+          <ul id="runs"></ul>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

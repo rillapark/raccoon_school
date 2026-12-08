@@ -5,6 +5,8 @@ The graph, events and storage run for real; only the model replies are canned:
   rewrite once it receives reviewer feedback,
 - reviewer rejects drafts with empty evidence and passes the rest.
 So one run shows reject → rewrite → pass. Cost is recorded as 0.
+A posting containing `[mock:always-reject]` keeps failing review, which
+exercises the human-review step.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from app.llm import CompletionFn
 
 MOCK_MODEL = "mock/scripted"
 _CARRIER_MODEL = "openai/mock-scripted"  # LiteLLM needs a known provider for mock_response
+ALWAYS_REJECT = "[mock:always-reject]"
 TITLE = re.compile(r"^\s*\[(?P<company>[^\]]+)\]\s*(?P<position>.+)$")
 ASCII_TERM = re.compile(r"[A-Za-z][A-Za-z0-9+#.]+")
 
@@ -40,11 +43,13 @@ def _section(text: str, heading: str) -> str:
 
 def analyst_reply(user: str) -> dict[str, Any]:
     posting = _section(user, "채용공고")
+    stubborn = ALWAYS_REJECT in posting
+    posting = posting.replace(ALWAYS_REJECT, "")
     lines = [l.strip() for l in posting.splitlines() if l.strip()]
     title = TITLE.match(lines[0]) if lines else None
     bullets = [l.lstrip("-• ").strip() for l in lines if l.startswith(("-", "•"))] or lines[1:4]
     terms = list(dict.fromkeys(ASCII_TERM.findall(posting)))[:6]
-    rewrite = "## 검수관 피드백" in user
+    rewrite = "## 검수관 피드백" in user and not stubborn
     gaps = [
         {"skill": b[:24], "evidence": f'"{b}"' if rewrite else "", "priority": "high" if i == 0 else "medium"}
         for i, b in enumerate(bullets[-2:])

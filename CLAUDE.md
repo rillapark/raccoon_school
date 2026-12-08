@@ -10,7 +10,8 @@
 - [x] Phase 0 — 뼈대
 - [ ] Phase 1 — 글자로만 2인 루프 (공고분석관 + 검수관) ← 지금 여기까지가 목표
   - 코드·mock 테스트 완료. 남은 것: 실제 API 키로 공고 1개 실행 확인 (`uv run pytest -m live` + CLI)
-- [ ] Phase 2 — 실시간 화면 연결 (도형만)
+- [x] Phase 2 — 실시간 화면 연결 (도형만)
+  - mock 모델로 브라우저 확인 완료 (실행 시작 → 사각형 이동·말풍선, 사람 확인, 다시보기)
 - [ ] Phase 3 — 픽셀 아트
 - [ ] Phase 4 — 교관 확장
 
@@ -29,8 +30,12 @@ Phase를 끝낼 때마다 위 체크박스를 갱신한다.
   - 공고 여러 개는 파일 안에서 `---` 줄로 구분
   - 반려 루프 확인: `--bad-first-draft examples/bad_draft.json` (첫 초안을 불량 JSON으로 교체)
   - 결과: `notes/<run_id>/*.md`, 이벤트·실행 기록: `data/academy.db`
-- 서버: `cd backend && uv run uvicorn app.main:app --reload`
-- 프론트: `cd frontend && npm run dev`
+- 서버: `cd backend && uv run uvicorn app.main:create_app --factory --reload` (포트 8000)
+  - API 키 없이: 앞에 `RACCOON_MOCK_LLM=1` (대본 모델, 비용 0, 반려 1회 → 통과). CLI는 `--mock`
+  - mock에서 공고에 `[mock:always-reject]`를 넣으면 계속 반려되어 사람 확인 단계로 감
+- 프론트: `cd frontend && npm install && npm run dev` → http://localhost:5173 (`/api`, `/ws`를 8000으로 프록시)
+  - 테스트: `npm test` (vitest) / 빌드: `npm run build`
+- API: SPEC §9 + `GET /agents`(이름표), `GET /runs`(다시보기 목록). WebSocket은 접속 시 이전 이벤트 → 실시간 순서로 보냄
 
 ## 반드시 지킬 규칙
 1. **모든 LLM 호출은 `backend/app/llm.py`를 거친다.** 노드에서 litellm을 직접 부르지 않는다.
