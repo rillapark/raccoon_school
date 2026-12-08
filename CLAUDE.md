@@ -9,6 +9,7 @@
 ## 현재 단계
 - [x] Phase 0 — 뼈대
 - [ ] Phase 1 — 글자로만 2인 루프 (공고분석관 + 검수관) ← 지금 여기까지가 목표
+  - 코드·mock 테스트 완료. 남은 것: 실제 API 키로 공고 1개 실행 확인 (`uv run pytest -m live` + CLI)
 - [ ] Phase 2 — 실시간 화면 연결 (도형만)
 - [ ] Phase 3 — 픽셀 아트
 - [ ] Phase 4 — 교관 확장
@@ -20,9 +21,14 @@ Phase를 끝낼 때마다 위 체크박스를 갱신한다.
 - 프론트: Vite + TypeScript + Phaser
 - 라이브러리 API는 자주 바뀌므로 구현 전 공식 문서로 현재 사용법을 확인한다
 
-## 명령어 (Phase 0에서 만들고 여기에 갱신)
-- 테스트: `cd backend && uv run pytest`
-- 실제 API 테스트: `uv run pytest -m live`
+## 명령어
+- 설치: `cd backend && uv sync`
+- 테스트: `cd backend && uv run pytest` (mock만, 실제 API 호출 없음)
+- 실제 API 테스트: `cd backend && uv run pytest -m live` (`.env` 키 필요)
+- CLI (Phase 1): `cd backend && uv run python -m app.cli --postings examples/posting_sample.txt`
+  - 공고 여러 개는 파일 안에서 `---` 줄로 구분
+  - 반려 루프 확인: `--bad-first-draft examples/bad_draft.json` (첫 초안을 불량 JSON으로 교체)
+  - 결과: `notes/<run_id>/*.md`, 이벤트·실행 기록: `data/academy.db`
 - 서버: `cd backend && uv run uvicorn app.main:app --reload`
 - 프론트: `cd frontend && npm run dev`
 

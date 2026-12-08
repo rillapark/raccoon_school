@@ -23,6 +23,8 @@ from app.config import AppConfig, ModelSettings
 
 logger = logging.getLogger(__name__)
 
+litellm.suppress_debug_info = True  # errors are reported through our own events
+
 T = TypeVar("T", bound=BaseModel)
 CompletionFn = Callable[..., Any]
 

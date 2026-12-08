@@ -1,0 +1,11 @@
+{
+  "company": "가상반도체 주식회사",
+  "position": "공정 데이터 분석가",
+  "must_have": ["박사 학위", "10년 이상 경력", "양자컴퓨팅 전문성"],
+  "nice_to_have": [],
+  "keywords": [],
+  "gaps": [
+    {"skill": "양자컴퓨팅", "evidence": "", "priority": "high"},
+    {"skill": "Python", "evidence": "업계 필수라서", "priority": "high"}
+  ]
+}
