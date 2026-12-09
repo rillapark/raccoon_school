@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import "galmuri/dist/galmuri.css";
 import "./style.css";
 import { api, streamRun, type ConnectionState } from "./api";
 import { realSleep } from "./queue";
@@ -72,7 +73,12 @@ class Controller {
 }
 
 async function boot(): Promise<void> {
-  const { mock, agents } = await api.agents();
+  const [{ mock, agents }] = await Promise.all([
+    api.agents(),
+    // Phaser draws text on canvas: the pixel fonts must be loaded first
+    document.fonts.load("12px Galmuri11"),
+    document.fonts.load("10px Galmuri9"),
+  ]);
   const scene = new ClassroomScene();
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -80,6 +86,7 @@ async function boot(): Promise<void> {
     width: WIDTH,
     height: HEIGHT,
     backgroundColor: "#2b2640",
+    pixelArt: true,
   });
   game.scene.add("classroom", scene, true, { agents });
   await scene.ready;

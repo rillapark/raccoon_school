@@ -1,12 +1,13 @@
 import Phaser from "phaser";
 import { applyEvent, boardLines, initialBoard, type BoardState } from "../board";
+import sprites from "../generated/sprites.json";
 import { ActionQueue } from "../queue";
 import type { AcademyEvent, AgentInfo } from "../types";
-import { AgentSprite } from "./AgentSprite";
 import { playAction, type StageContext } from "./actions";
-import { AGENT_COLORS, AREAS, DESK_SIZE, HEIGHT, WIDTH, deskFor, type Area, type Point } from "./layout";
+import { frameIndex } from "./animations";
+import { DEPTH, FONT, RaccoonSprite } from "./RaccoonSprite";
+import { DESK_DROP, FURNITURE, LABELS, SCALE, buildFloor, deskFor, type Point } from "./layout";
 
-const FONT = '"Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 const SYSTEM = "system";
 const MIN_ACTION_MS = 1200;
 
@@ -19,12 +20,13 @@ export class ClassroomScene extends Phaser.Scene implements StageContext {
   private resolveReady!: () => void;
   private agents: AgentInfo[] = [];
   private names: Record<string, string> = { system: "시스템" };
-  private sprites = new Map<string, AgentSprite>();
+  private sprites = new Map<string, RaccoonSprite>();
   private queues = new Map<string, ActionQueue<AcademyEvent>>();
   private seen = new Set<string>();
   private board: BoardState = initialBoard();
   private boardText!: Phaser.GameObjects.Text;
-  private stamps!: Phaser.GameObjects.Container;
+  private locker!: Phaser.GameObjects.Sprite;
+  private stamps!: Phaser.GameObjects.Group;
   private speed = 1;
 
   constructor() {
@@ -37,19 +39,25 @@ export class ClassroomScene extends Phaser.Scene implements StageContext {
     for (const a of this.agents) this.names[a.id] = a.name;
   }
 
+  preload(): void {
+    const size = sprites.frameSize;
+    this.load.spritesheet("raccoons", "assets/raccoons.png", { frameWidth: size, frameHeight: size });
+    this.load.spritesheet("fx", "assets/fx.png", { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("locker", "assets/locker.png", { frameWidth: 32, frameHeight: 48 });
+    for (const name of ["tiles", "desk", "desk_principal", "bookshelf", "blackboard"]) {
+      this.load.image(name, `assets/${name}.png`);
+    }
+  }
+
   create(): void {
-    this.cameras.main.setBackgroundColor("#2b2640");
-    this.drawFloor();
-    Object.values(AREAS).forEach((area) => this.drawArea(area));
-    this.agents.forEach((a, i) => this.drawDesk(a.id, i));
-    this.boardText = this.add
-      .text(AREAS.blackboard.x + 14, AREAS.blackboard.y + 30, "", { fontFamily: FONT, fontSize: "14px", color: "#e8f5e9", lineSpacing: 6 })
-      .setDepth(1);
-    this.stamps = this.add.container(0, 0).setDepth(5);
+    this.createAnimations();
+    this.drawRoom();
     this.agents.forEach((a, i) => {
-      const sprite = new AgentSprite(this, deskFor(a.id, i), AGENT_COLORS[a.id] ?? 0x9ca3af, a.name, a.model);
-      this.sprites.set(a.id, sprite);
+      const home = deskFor(a.id, i);
+      this.drawDesk(a.id, home);
+      this.sprites.set(a.id, new RaccoonSprite(this, a.id, home, a.name, a.model));
     });
+    this.stamps = this.add.group();
     this.renderBoard();
     this.resolveReady();
   }
@@ -70,9 +78,9 @@ export class ClassroomScene extends Phaser.Scene implements StageContext {
 
   reset(): void {
     this.queues.forEach((q) => q.clear());
-    this.tweens.killAll();
     this.sprites.forEach((s) => s.resetAll());
-    this.stamps.removeAll(true);
+    this.stamps.clear(true, true);
+    this.setLockerOpen(false);
     this.seen.clear();
     this.board = initialBoard();
     this.renderBoard();
@@ -85,20 +93,22 @@ export class ClassroomScene extends Phaser.Scene implements StageContext {
   }
 
   stamp(at: Point, pass: boolean): void {
-    const color = pass ? 0x22c55e : 0xef4444;
-    const x = at.x + 34;
-    const y = at.y + DESK_SIZE.offsetY;
-    const box = this.add.rectangle(0, 0, 46, 30, color, 0.9).setStrokeStyle(2, 0xffffff);
-    const label = this.add
-      .text(0, 0, pass ? "통과" : "반려", { fontFamily: FONT, fontSize: "13px", color: "#ffffff", fontStyle: "bold" })
-      .setOrigin(0.5);
-    const stamp = this.add.container(x, y, [box, label]).setAngle(-12).setScale(1.8).setAlpha(0);
-    this.stamps.add(stamp);
-    this.tweens.add({ targets: stamp, scale: 1, alpha: 1, duration: 180 / this.speed, ease: "Back.easeOut" });
+    const mark = this.add
+      .sprite(at.x + 34, at.y - 16, "fx", sprites.fx.indexOf(pass ? "stampPass" : "stampReject"))
+      .setDepth(DEPTH.fx)
+      .setAngle(-12)
+      .setScale(SCALE * 2)
+      .setAlpha(0);
+    this.stamps.add(mark);
+    this.tweens.add({ targets: mark, scale: SCALE, alpha: 1, duration: 160 / this.speed, ease: "Back.easeOut" });
     this.tweens.add({
-      targets: stamp, alpha: 0, delay: 2800 / this.speed, duration: 500 / this.speed,
-      onComplete: () => stamp.destroy(),
+      targets: mark, alpha: 0, delay: 2800 / this.speed, duration: 500 / this.speed,
+      onComplete: () => mark.destroy(),
     });
+  }
+
+  setLockerOpen(open: boolean): void {
+    this.locker?.setFrame(open ? 1 : 0);
   }
 
   // ---- internals ---------------------------------------------------------------
@@ -130,26 +140,55 @@ export class ClassroomScene extends Phaser.Scene implements StageContext {
     }
   }
 
+  private createAnimations(): void {
+    for (const agent of sprites.agents) {
+      for (const [name, anim] of Object.entries(sprites.anims)) {
+        this.anims.create({
+          key: `${agent}:${name}`,
+          frames: this.anims.generateFrameNumbers("raccoons", { frames: anim.frames.map((f) => frameIndex(agent, f)) }),
+          frameRate: anim.frameRate,
+          repeat: anim.repeat,
+        });
+      }
+    }
+    this.anims.create({
+      key: "zzz",
+      frames: this.anims.generateFrameNumbers("fx", { frames: [sprites.fx.indexOf("zzz1"), sprites.fx.indexOf("zzz2")] }),
+      frameRate: 2,
+      repeat: -1,
+    });
+  }
+
   private renderBoard(): void {
     this.boardText?.setText(boardLines(this.board));
   }
 
-  private drawFloor(): void {
-    const g = this.add.graphics();
-    g.lineStyle(1, 0x3a3452, 1);
-    for (let x = 0; x <= WIDTH; x += 40) g.lineBetween(x, 0, x, HEIGHT);
-    for (let y = 0; y <= HEIGHT; y += 40) g.lineBetween(0, y, WIDTH, y);
+  private drawRoom(): void {
+    const map = this.make.tilemap({ data: buildFloor(), tileWidth: sprites.tileSize, tileHeight: sprites.tileSize });
+    const tiles = map.addTilesetImage("tiles");
+    if (tiles) map.createLayer(0, tiles, 0, 0)?.setScale(SCALE).setDepth(-1000);
+
+    const bb = FURNITURE.blackboard;
+    this.add.image(bb.x, bb.y, "blackboard").setOrigin(0.5, 0).setScale(SCALE).setDepth(-500);
+    this.boardText = this.add
+      .text(bb.x - 160, bb.y + 16, "", { fontFamily: FONT, fontSize: "12px", color: "#e8f5e9", lineSpacing: 8 })
+      .setDepth(-499);
+
+    FURNITURE.bookshelves.forEach((p) => this.add.image(p.x, p.y, "bookshelf").setOrigin(0.5, 1).setScale(SCALE).setDepth(p.y));
+    FURNITURE.lockers.forEach((p, i) => {
+      const locker = this.add.sprite(p.x, p.y, "locker", 0).setOrigin(0.5, 1).setScale(SCALE).setDepth(p.y);
+      if (i === 0) this.locker = locker;
+    });
+    for (const label of LABELS) {
+      this.add
+        .text(label.x, label.y, label.text, { fontFamily: FONT, fontSize: "12px", color: "#fbfaf5", backgroundColor: "#2a2135aa", padding: { x: 3, y: 1 } })
+        .setDepth(DEPTH.tags - 1);
+    }
   }
 
-  private drawArea(area: Area): void {
-    this.add.rectangle(area.x, area.y, area.w, area.h, area.color).setOrigin(0).setStrokeStyle(2, 0x8a82b0);
-    this.add.text(area.x + 8, area.y + 6, area.label, { fontFamily: FONT, fontSize: "12px", color: "#d8d4ec" });
-  }
-
-  private drawDesk(agentId: string, index: number): void {
-    const p = deskFor(agentId, index);
-    this.add
-      .rectangle(p.x, p.y + DESK_SIZE.offsetY, DESK_SIZE.w, DESK_SIZE.h, 0x7c5a3a)
-      .setStrokeStyle(2, 0x4a3426);
+  private drawDesk(agentId: string, home: Point): void {
+    const key = agentId === "principal" ? "desk_principal" : "desk";
+    const bottom = home.y + DESK_DROP;
+    this.add.image(home.x, bottom, key).setOrigin(0.5, 1).setScale(SCALE).setDepth(bottom);
   }
 }

@@ -12,7 +12,8 @@
   - 코드·mock 테스트 완료. 남은 것: 실제 API 키로 공고 1개 실행 확인 (`uv run pytest -m live` + CLI)
 - [x] Phase 2 — 실시간 화면 연결 (도형만)
   - mock 모델로 브라우저 확인 완료 (실행 시작 → 사각형 이동·말풍선, 사람 확인, 다시보기)
-- [ ] Phase 3 — 픽셀 아트
+- [x] Phase 3 — 픽셀 아트
+  - 너구리·교실 자체 제작 (`frontend/art/` → `npm run sprites`), 폰트 갈무리. 출처: `frontend/ASSETS.md`
 - [ ] Phase 4 — 교관 확장
 
 Phase를 끝낼 때마다 위 체크박스를 갱신한다.
@@ -35,6 +36,8 @@ Phase를 끝낼 때마다 위 체크박스를 갱신한다.
   - mock에서 공고에 `[mock:always-reject]`를 넣으면 계속 반려되어 사람 확인 단계로 감
 - 프론트: `cd frontend && npm install && npm run dev` → http://localhost:5173 (`/api`, `/ws`를 8000으로 프록시)
   - 테스트: `npm test` (vitest) / 빌드: `npm run build`
+  - 픽셀 아트 다시 생성: `npm run sprites` (`art/*.mjs` → `public/assets/*.png`, `src/generated/sprites.json`)
+  - action ↔ 애니메이션 대응표: `frontend/src/scene/animations.ts`
 - API: SPEC §9 + `GET /agents`(이름표), `GET /runs`(다시보기 목록). WebSocket은 접속 시 이전 이벤트 → 실시간 순서로 보냄
 
 ## 반드시 지킬 규칙
